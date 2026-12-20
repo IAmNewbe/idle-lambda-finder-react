@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "./hooks/useLocalStorage.js";
+import { I18N } from "./i18n.js";
 import {
   DEFAULT_CONFIG,
   analyze,
@@ -21,11 +22,15 @@ function Table({ headers, children }) {
 }
 
 export default function App() {
+  const [lang, setLang] = useLocalStorage("ilf_lang", "id");
   const [cfg, setCfg] = useLocalStorage("ilf_cfg", DEFAULT_CONFIG);
   const [entries, setEntries] = useLocalStorage("ilf_entries", []);
   const [tab, setTab] = useState("map");
   const [msg, setMsg] = useState("");
   const fileRef = useRef(null);
+
+  const t = I18N[lang] || I18N.id;
+  const h = t.h;
 
   const plan = useMemo(() => buildPlan(cfg), [cfg]);
   const res = useMemo(() => analyze(entries, plan), [entries, plan]);
@@ -42,18 +47,18 @@ export default function App() {
       try {
         const rows = await readWorkbookFile(f, cfg.col);
         if (!rows.length) {
-          bad.push(`${f.name} (kolom "${cfg.col}" tidak ditemukan)`);
+          bad.push(t.colNotFound(f.name, cfg.col));
           continue;
         }
         next = next.filter((e) => e.file !== f.name).concat(rows);
         ok++;
       } catch {
-        bad.push(`${f.name} (gagal dibaca)`);
+        bad.push(t.unreadable(f.name));
       }
     }
     setEntries(next);
     ev.target.value = "";
-    setMsg(`${ok} file dibaca.` + (bad.length ? ` Gagal: ${bad.join("; ")}` : ""));
+    setMsg(t.read(ok, bad));
   }
 
   const setNum = (key) => (ev) => setCfg({ ...cfg, [key]: +ev.target.value });
@@ -65,75 +70,79 @@ export default function App() {
 
   return (
     <div className="w">
-      <h1>Idle Lambda Finder</h1>
-      <p className="s">
-        Unggah export Manage WDM Trail (.xlsx). Semua diproses di browser dan
-        disimpan di localStorage perangkat ini.
-      </p>
+      <div className="r" style={{ justifyContent: "space-between" }}>
+        <h1>{t.title}</h1>
+        <div className="r">
+          <span className="m">{t.langLabel}</span>
+          <button className={lang === "id" ? "" : "g"} onClick={() => setLang("id")}>ID</button>
+          <button className={lang === "en" ? "" : "g"} onClick={() => setLang("en")}>EN</button>
+        </div>
+      </div>
+      <p className="s">{t.subtitle}</p>
 
       <div className="c">
         <div className="r">
-          <label>Total channel
+          <label>{t.totalChannel}
             <input type="number" value={cfg.total} onChange={setNum("total")} />
           </label>
-          <label>Frekuensi channel 1 (THz)
+          <label>{t.freq1}
             <input type="number" step="0.001" value={cfg.freq1} onChange={setNum("freq1")} />
           </label>
-          <label>Spacing (GHz)
+          <label>{t.spacing}
             <input type="number" value={cfg.spacing} onChange={setNum("spacing")} />
           </label>
-          <label>Nama kolom channel
+          <label>{t.colName}
             <input type="text" value={cfg.col} onChange={(e) => setCfg({ ...cfg, col: e.target.value })} />
           </label>
         </div>
 
         <div className="r" style={{ marginTop: 12 }}>
-          <button onClick={() => fileRef.current.click()}>Unggah file xlsx</button>
+          <button onClick={() => fileRef.current.click()}>{t.upload}</button>
           <input ref={fileRef} type="file" accept=".xlsx,.xls" multiple hidden onChange={onFiles} />
           <button className="g" disabled={!entries.length}
-            onClick={() => { exportReport(plan, res); setMsg("File Lambda_Mapping.xlsx diunduh."); }}>
-            Ekspor ke Excel
+            onClick={() => { exportReport(plan, res, t); setMsg(t.downloaded); }}>
+            {t.exportXlsx}
           </button>
           <button className="g" disabled={!entries.length}
-            onClick={() => { setEntries([]); setMsg("Data dihapus."); }}>
-            Hapus data
+            onClick={() => { setEntries([]); setMsg(t.cleared); }}>
+            {t.clearData}
           </button>
           <button className="g"
-            onClick={() => { setCfg(DEFAULT_CONFIG); setMsg("Pengaturan dikembalikan."); }}>
-            Reset pengaturan
+            onClick={() => { setCfg(DEFAULT_CONFIG); setMsg(t.cfgReset); }}>
+            {t.resetCfg}
           </button>
         </div>
 
         <div className="msg m">
           {msg}
-          {files.length > 0 && <div>File tersimpan: {files.join(", ")}</div>}
+          {files.length > 0 && <div>{t.filesSaved}: {files.join(", ")}</div>}
         </div>
       </div>
 
       {!entries.length ? (
-        <div className="c m">
-          Belum ada data. Unggah satu atau beberapa file export Manage WDM Trail.
-        </div>
+        <div className="c m">{t.noData}</div>
       ) : (
         <>
           <div className="k">
-            <div>Total<b>{plan.length}</b></div>
+            <div>{t.kpiTotal}<b>{plan.length}</b></div>
             <div>USED<b>{used}</b></div>
             <div>IDLE<b>{res.idle.length}</b></div>
-            <div>Slot Flex 100G<b>{res.slots.length}</b></div>
+            <div>{t.kpiSlot100}<b>{res.slots.length}</b></div>
+            <div>{t.kpiSlot150}<b>{res.slots150.length}</b></div>
           </div>
 
           <div className="tabs">
-            {tabBtn("map", "Lambda Mapping")}
-            {tabBtn("sum", "Ringkasan")}
-            {tabBtn("flex", "Flex Grid 100G")}
-            {res.unmapped.length > 0 && tabBtn("unm", "Flex Tidak Termapping")}
+            {tabBtn("map", t.tabMap)}
+            {tabBtn("sum", t.tabSum)}
+            {tabBtn("flex", t.tabFlex100)}
+            {tabBtn("flex150", t.tabFlex150)}
+            {res.unmapped.length > 0 && tabBtn("unm", t.tabUnm)}
           </div>
 
           <div className="c sc">
             {tab === "map" && (
-              <Table headers={["Channel", "Wavelength (nm)", "Frequency (THz)", "Status",
-                               "Match Type", "Name", "Source", "Sink", "Source File"]}>
+              <Table headers={[h.channel, h.wavelength, h.frequency, h.status,
+                               h.matchType, h.name, h.source, h.sink, h.sourceFile]}>
                 {plan.map((p) => {
                   const u = res.use[p.n];
                   const cls = !u ? "i" : u[0].type === "Flex Grid" ? "f" : "u";
@@ -154,30 +163,51 @@ export default function App() {
 
             {tab === "sum" && (
               <div>
-                <p>Persentase idle: <b>{((res.idle.length / plan.length) * 100).toFixed(1)}%</b></p>
-                <p>Channel idle:</p>
+                <p>{t.idlePct}: <b>{((res.idle.length / plan.length) * 100).toFixed(1)}%</b></p>
+                <p>{t.idleList}:</p>
                 {res.idle.map((n) => <span className="chip" key={n}>{n}</span>)}
               </div>
             )}
 
-            {tab === "flex" &&
-              (res.slots.length ? (
-                <Table headers={["Pasangan 50G", "Channel A", "Channel B",
-                                 "Center (THz)", "Center (nm)", "Slot Range (THz)"]}>
-                  {res.slots.map((s) => (
-                    <tr key={s.pair} className="b">
-                      <td>{s.pair}</td><td>{s.a}</td><td>{s.b}</td>
-                      <td>{s.ce}</td><td>{s.w}</td><td>{s.rng}</td>
-                    </tr>
-                  ))}
-                </Table>
-              ) : (
-                <p>Tidak ada pasangan channel idle yang berurutan.</p>
-              ))}
+            {tab === "flex" && (
+              <>
+                <p className="m">{t.note100}</p>
+                {res.slots.length ? (
+                  <Table headers={[h.pair, h.chA, h.chB, h.centerThz, h.centerNm, h.slotRange]}>
+                    {res.slots.map((s) => (
+                      <tr key={s.pair} className="b">
+                        <td>{s.pair}</td><td>{s.a}</td><td>{s.b}</td>
+                        <td>{s.ce}</td><td>{s.w}</td><td>{s.rng}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                ) : (
+                  <p>{t.noSlot100}</p>
+                )}
+              </>
+            )}
+
+            {tab === "flex150" && (
+              <>
+                <p className="m">{t.note150}</p>
+                {res.slots150.length ? (
+                  <Table headers={[h.triple, h.chA, h.chB, h.chC, h.centerThz, h.centerNm, h.slotRange]}>
+                    {res.slots150.map((s) => (
+                      <tr key={s.triple} className="b">
+                        <td>{s.triple}</td><td>{s.a}</td><td>{s.b}</td><td>{s.c}</td>
+                        <td>{s.ce}</td><td>{s.w}</td><td>{s.rng}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                ) : (
+                  <p>{t.noSlot150}</p>
+                )}
+              </>
+            )}
 
             {tab === "unm" && (
-              <Table headers={["Raw Value", "Center (THz)", "Half Width (GHz)",
-                               "Name", "Source", "Sink", "Source File"]}>
+              <Table headers={[h.rawValue, h.centerThz, h.halfWidth,
+                               h.name, h.source, h.sink, h.sourceFile]}>
                 {res.unmapped.map((u, i) => (
                   <tr key={i}>
                     <td>{u.raw}</td><td>{u.ce}</td><td>{u.hw}</td>
@@ -189,10 +219,6 @@ export default function App() {
           </div>
         </>
       )}
-      <p className="s">
-        Indonesia Rep Office - ICT Consulting & System Integration <br></br>
-        Made with ❤️ by Ahmad Ahlul Hikam
-      </p>
     </div>
   );
 }

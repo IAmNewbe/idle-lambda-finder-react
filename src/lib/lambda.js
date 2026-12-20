@@ -101,15 +101,32 @@ export function analyze(entries, plan) {
       };
     });
 
-  return { use, idle, slots, unmapped };
+    // Slot Flex 150G: tiga channel idle berurutan, center = channel tengah (+-75 GHz)
+  const slots150 = idle
+    .filter((n) => idleSet.has(n + 1) && idleSet.has(n + 2))
+    .map((n) => {
+      const ce = byN[n + 1].f;
+      return {
+        triple: `${n} - ${n + 1} - ${n + 2}`,
+        a: n,
+        b: n + 1,
+        c: n + 2,
+        ce,
+        w: +(C_NM_THZ / ce).toFixed(2),
+        rng: `${(ce - 0.075).toFixed(3)} - ${(ce + 0.075).toFixed(3)}`,
+      };
+    });
+
+  return { use, idle, slots, slots150, unmapped };
 }
 
-export function exportReport(plan, res) {
+export function exportReport(plan, res, t) {
+  const { h, s: sm, sheets } = t;
   const wb = XLSX.utils.book_new();
 
   const mapping = [
-    ["Channel", "Wavelength (nm)", "Frequency (THz)", "Status", "Match Type",
-     "Name", "Source", "Sink", "Raw Value", "Source File"],
+    [h.channel, h.wavelength, h.frequency, h.status, h.matchType,
+     h.name, h.source, h.sink, h.rawValue, h.sourceFile],
   ];
   plan.forEach((p) => {
     const u = res.use[p.n];
@@ -120,29 +137,35 @@ export function exportReport(plan, res) {
         : [p.n, p.w, p.f, "IDLE", "", "", "", "", "", ""]
     );
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mapping), "Lambda Mapping");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mapping), sheets.mapping);
 
   const summary = [
-    ["Keterangan", "Nilai"],
-    ["Total Channel", plan.length],
-    ["Terpakai (USED)", plan.length - res.idle.length],
-    ["Kosong (IDLE)", res.idle.length],
-    ["Channel Idle", res.idle.join(", ")],
+    [h.desc, h.value],
+    [sm.total, plan.length],
+    [sm.used, plan.length - res.idle.length],
+    [sm.idle, res.idle.length],
+    [sm.idleList, res.idle.join(", ")],
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), "Ringkasan");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), sheets.summary);
 
-  const flex = [
-    ["Pasangan Channel 50G", "Channel A", "Channel B", "Center (THz)", "Center (nm)", "Slot Range (THz)"],
-    ...res.slots.map((s) => [s.pair, s.a, s.b, s.ce, s.w, s.rng]),
+  const flex100 = [
+    [h.pair, h.chA, h.chB, h.centerThz, h.centerNm, h.slotRange],
+    ...res.slots.map((x) => [x.pair, x.a, x.b, x.ce, x.w, x.rng]),
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(flex), "Flex Grid 100G");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(flex100), sheets.flex100);
+
+  const flex150 = [
+    [h.triple, h.chA, h.chB, h.chC, h.centerThz, h.centerNm, h.slotRange],
+    ...res.slots150.map((x) => [x.triple, x.a, x.b, x.c, x.ce, x.w, x.rng]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(flex150), sheets.flex150);
 
   if (res.unmapped.length) {
     const um = [
-      ["Raw Value", "Center (THz)", "Half Width (GHz)", "Name", "Source", "Sink", "Source File"],
+      [h.rawValue, h.centerThz, h.halfWidth, h.name, h.source, h.sink, h.sourceFile],
       ...res.unmapped.map((u) => [u.raw, u.ce, u.hw, u.name, u.source, u.sink, u.file]),
     ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(um), "Flex Tidak Termapping");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(um), sheets.unmapped);
   }
 
   XLSX.writeFile(wb, "Lambda_Mapping.xlsx");
